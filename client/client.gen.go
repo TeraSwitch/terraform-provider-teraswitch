@@ -1404,6 +1404,11 @@ type Partition struct {
 // PowerCommand defines model for PowerCommand.
 type PowerCommand string
 
+// PowerCommandRequest Request for sending a power command to a metal server or instance
+type PowerCommandRequest struct {
+	Command PowerCommand `json:"command"`
+}
+
 // PowerState Represents the power state of a service.
 type PowerState string
 
@@ -1825,11 +1830,6 @@ type GetV2InstanceParams struct {
 	ProjectId *int32 `form:"ProjectId,omitempty" json:"ProjectId,omitempty"`
 }
 
-// PostV2InstanceIdPowerCommandParams defines parameters for PostV2InstanceIdPowerCommand.
-type PostV2InstanceIdPowerCommandParams struct {
-	Command *PowerCommand `form:"command,omitempty" json:"command,omitempty"`
-}
-
 // GetV2InstanceInstanceIdNetworksParams defines parameters for GetV2InstanceInstanceIdNetworks.
 type GetV2InstanceInstanceIdNetworksParams struct {
 	// ProjectId The project id that the instance is under
@@ -1899,12 +1899,6 @@ type GetV2MetalAvailabilityParams struct {
 
 	// ProjectId The id of the project we're querying for
 	ProjectId int64 `form:"ProjectId" json:"ProjectId"`
-}
-
-// PostV2MetalIdPowerCommandParams defines parameters for PostV2MetalIdPowerCommand.
-type PostV2MetalIdPowerCommandParams struct {
-	// Command The power command to send
-	Command *PowerCommand `form:"command,omitempty" json:"command,omitempty"`
 }
 
 // DeleteV2NetworkParams defines parameters for DeleteV2Network.
@@ -2066,6 +2060,9 @@ type PostV2InstanceJSONRequestBody = CreateInstanceRequest
 // PostV2InstanceApplicationJSONPatchPlusJSONRequestBody defines body for PostV2Instance for application/json-patch+json ContentType.
 type PostV2InstanceApplicationJSONPatchPlusJSONRequestBody = CreateInstanceRequest
 
+// PostV2InstanceIdPowerCommandJSONRequestBody defines body for PostV2InstanceIdPowerCommand for application/json ContentType.
+type PostV2InstanceIdPowerCommandJSONRequestBody = PowerCommandRequest
+
 // PostV2InstanceInstanceIdNetworksAttachApplicationWildcardPlusJSONRequestBody defines body for PostV2InstanceInstanceIdNetworksAttach for application/*+json ContentType.
 type PostV2InstanceInstanceIdNetworksAttachApplicationWildcardPlusJSONRequestBody = AttachToNetworkRequest
 
@@ -2092,6 +2089,9 @@ type PostV2MetalJSONRequestBody = CreateMetalRequest
 
 // PostV2MetalApplicationJSONPatchPlusJSONRequestBody defines body for PostV2Metal for application/json-patch+json ContentType.
 type PostV2MetalApplicationJSONPatchPlusJSONRequestBody = CreateMetalRequest
+
+// PostV2MetalIdPowerCommandJSONRequestBody defines body for PostV2MetalIdPowerCommand for application/json ContentType.
+type PostV2MetalIdPowerCommandJSONRequestBody = PowerCommandRequest
 
 // PostV2MetalIdReinstallApplicationWildcardPlusJSONRequestBody defines body for PostV2MetalIdReinstall for application/*+json ContentType.
 type PostV2MetalIdReinstallApplicationWildcardPlusJSONRequestBody = ReinstallMetalRequest
@@ -2289,8 +2289,10 @@ type ClientInterface interface {
 	// GetV2InstanceId request
 	GetV2InstanceId(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PostV2InstanceIdPowerCommand request
-	PostV2InstanceIdPowerCommand(ctx context.Context, id int64, params *PostV2InstanceIdPowerCommandParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// PostV2InstanceIdPowerCommandWithBody request with any body
+	PostV2InstanceIdPowerCommandWithBody(ctx context.Context, id int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PostV2InstanceIdPowerCommand(ctx context.Context, id int64, body PostV2InstanceIdPowerCommandJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetV2InstanceInstanceIdNetworks request
 	GetV2InstanceInstanceIdNetworks(ctx context.Context, instanceId string, params *GetV2InstanceInstanceIdNetworksParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2346,8 +2348,10 @@ type ClientInterface interface {
 	// GetV2MetalIdLogs request
 	GetV2MetalIdLogs(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PostV2MetalIdPowerCommand request
-	PostV2MetalIdPowerCommand(ctx context.Context, id int64, params *PostV2MetalIdPowerCommandParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// PostV2MetalIdPowerCommandWithBody request with any body
+	PostV2MetalIdPowerCommandWithBody(ctx context.Context, id int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PostV2MetalIdPowerCommand(ctx context.Context, id int64, body PostV2MetalIdPowerCommandJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// PostV2MetalIdReinstallWithBody request with any body
 	PostV2MetalIdReinstallWithBody(ctx context.Context, id int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2605,8 +2609,20 @@ func (c *Client) GetV2InstanceId(ctx context.Context, id int64, reqEditors ...Re
 	return c.Client.Do(req)
 }
 
-func (c *Client) PostV2InstanceIdPowerCommand(ctx context.Context, id int64, params *PostV2InstanceIdPowerCommandParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewPostV2InstanceIdPowerCommandRequest(c.Server, id, params)
+func (c *Client) PostV2InstanceIdPowerCommandWithBody(ctx context.Context, id int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostV2InstanceIdPowerCommandRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostV2InstanceIdPowerCommand(ctx context.Context, id int64, body PostV2InstanceIdPowerCommandJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostV2InstanceIdPowerCommandRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2869,8 +2885,20 @@ func (c *Client) GetV2MetalIdLogs(ctx context.Context, id int64, reqEditors ...R
 	return c.Client.Do(req)
 }
 
-func (c *Client) PostV2MetalIdPowerCommand(ctx context.Context, id int64, params *PostV2MetalIdPowerCommandParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewPostV2MetalIdPowerCommandRequest(c.Server, id, params)
+func (c *Client) PostV2MetalIdPowerCommandWithBody(ctx context.Context, id int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostV2MetalIdPowerCommandRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostV2MetalIdPowerCommand(ctx context.Context, id int64, body PostV2MetalIdPowerCommandJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostV2MetalIdPowerCommandRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -3930,8 +3958,19 @@ func NewGetV2InstanceIdRequest(server string, id int64) (*http.Request, error) {
 	return req, nil
 }
 
-// NewPostV2InstanceIdPowerCommandRequest generates requests for PostV2InstanceIdPowerCommand
-func NewPostV2InstanceIdPowerCommandRequest(server string, id int64, params *PostV2InstanceIdPowerCommandParams) (*http.Request, error) {
+// NewPostV2InstanceIdPowerCommandRequest calls the generic PostV2InstanceIdPowerCommand builder with application/json body
+func NewPostV2InstanceIdPowerCommandRequest(server string, id int64, body PostV2InstanceIdPowerCommandJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostV2InstanceIdPowerCommandRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewPostV2InstanceIdPowerCommandRequestWithBody generates requests for PostV2InstanceIdPowerCommand with any type of body
+func NewPostV2InstanceIdPowerCommandRequestWithBody(server string, id int64, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -3956,32 +3995,12 @@ func NewPostV2InstanceIdPowerCommandRequest(server string, id int64, params *Pos
 		return nil, err
 	}
 
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if params.Command != nil {
-
-			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "command", runtime.ParamLocationQuery, *params.Command); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	req, err := http.NewRequest("POST", queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -4761,8 +4780,19 @@ func NewGetV2MetalIdLogsRequest(server string, id int64) (*http.Request, error) 
 	return req, nil
 }
 
-// NewPostV2MetalIdPowerCommandRequest generates requests for PostV2MetalIdPowerCommand
-func NewPostV2MetalIdPowerCommandRequest(server string, id int64, params *PostV2MetalIdPowerCommandParams) (*http.Request, error) {
+// NewPostV2MetalIdPowerCommandRequest calls the generic PostV2MetalIdPowerCommand builder with application/json body
+func NewPostV2MetalIdPowerCommandRequest(server string, id int64, body PostV2MetalIdPowerCommandJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostV2MetalIdPowerCommandRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewPostV2MetalIdPowerCommandRequestWithBody generates requests for PostV2MetalIdPowerCommand with any type of body
+func NewPostV2MetalIdPowerCommandRequestWithBody(server string, id int64, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -4787,32 +4817,12 @@ func NewPostV2MetalIdPowerCommandRequest(server string, id int64, params *PostV2
 		return nil, err
 	}
 
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if params.Command != nil {
-
-			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "command", runtime.ParamLocationQuery, *params.Command); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	req, err := http.NewRequest("POST", queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -6680,8 +6690,10 @@ type ClientWithResponsesInterface interface {
 	// GetV2InstanceIdWithResponse request
 	GetV2InstanceIdWithResponse(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*GetV2InstanceIdResponse, error)
 
-	// PostV2InstanceIdPowerCommandWithResponse request
-	PostV2InstanceIdPowerCommandWithResponse(ctx context.Context, id int64, params *PostV2InstanceIdPowerCommandParams, reqEditors ...RequestEditorFn) (*PostV2InstanceIdPowerCommandResponse, error)
+	// PostV2InstanceIdPowerCommandWithBodyWithResponse request with any body
+	PostV2InstanceIdPowerCommandWithBodyWithResponse(ctx context.Context, id int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostV2InstanceIdPowerCommandResponse, error)
+
+	PostV2InstanceIdPowerCommandWithResponse(ctx context.Context, id int64, body PostV2InstanceIdPowerCommandJSONRequestBody, reqEditors ...RequestEditorFn) (*PostV2InstanceIdPowerCommandResponse, error)
 
 	// GetV2InstanceInstanceIdNetworksWithResponse request
 	GetV2InstanceInstanceIdNetworksWithResponse(ctx context.Context, instanceId string, params *GetV2InstanceInstanceIdNetworksParams, reqEditors ...RequestEditorFn) (*GetV2InstanceInstanceIdNetworksResponse, error)
@@ -6737,8 +6749,10 @@ type ClientWithResponsesInterface interface {
 	// GetV2MetalIdLogsWithResponse request
 	GetV2MetalIdLogsWithResponse(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*GetV2MetalIdLogsResponse, error)
 
-	// PostV2MetalIdPowerCommandWithResponse request
-	PostV2MetalIdPowerCommandWithResponse(ctx context.Context, id int64, params *PostV2MetalIdPowerCommandParams, reqEditors ...RequestEditorFn) (*PostV2MetalIdPowerCommandResponse, error)
+	// PostV2MetalIdPowerCommandWithBodyWithResponse request with any body
+	PostV2MetalIdPowerCommandWithBodyWithResponse(ctx context.Context, id int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostV2MetalIdPowerCommandResponse, error)
+
+	PostV2MetalIdPowerCommandWithResponse(ctx context.Context, id int64, body PostV2MetalIdPowerCommandJSONRequestBody, reqEditors ...RequestEditorFn) (*PostV2MetalIdPowerCommandResponse, error)
 
 	// PostV2MetalIdReinstallWithBodyWithResponse request with any body
 	PostV2MetalIdReinstallWithBodyWithResponse(ctx context.Context, id int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostV2MetalIdReinstallResponse, error)
@@ -8096,9 +8110,17 @@ func (c *ClientWithResponses) GetV2InstanceIdWithResponse(ctx context.Context, i
 	return ParseGetV2InstanceIdResponse(rsp)
 }
 
-// PostV2InstanceIdPowerCommandWithResponse request returning *PostV2InstanceIdPowerCommandResponse
-func (c *ClientWithResponses) PostV2InstanceIdPowerCommandWithResponse(ctx context.Context, id int64, params *PostV2InstanceIdPowerCommandParams, reqEditors ...RequestEditorFn) (*PostV2InstanceIdPowerCommandResponse, error) {
-	rsp, err := c.PostV2InstanceIdPowerCommand(ctx, id, params, reqEditors...)
+// PostV2InstanceIdPowerCommandWithBodyWithResponse request with arbitrary body returning *PostV2InstanceIdPowerCommandResponse
+func (c *ClientWithResponses) PostV2InstanceIdPowerCommandWithBodyWithResponse(ctx context.Context, id int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostV2InstanceIdPowerCommandResponse, error) {
+	rsp, err := c.PostV2InstanceIdPowerCommandWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostV2InstanceIdPowerCommandResponse(rsp)
+}
+
+func (c *ClientWithResponses) PostV2InstanceIdPowerCommandWithResponse(ctx context.Context, id int64, body PostV2InstanceIdPowerCommandJSONRequestBody, reqEditors ...RequestEditorFn) (*PostV2InstanceIdPowerCommandResponse, error) {
+	rsp, err := c.PostV2InstanceIdPowerCommand(ctx, id, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -8285,9 +8307,17 @@ func (c *ClientWithResponses) GetV2MetalIdLogsWithResponse(ctx context.Context, 
 	return ParseGetV2MetalIdLogsResponse(rsp)
 }
 
-// PostV2MetalIdPowerCommandWithResponse request returning *PostV2MetalIdPowerCommandResponse
-func (c *ClientWithResponses) PostV2MetalIdPowerCommandWithResponse(ctx context.Context, id int64, params *PostV2MetalIdPowerCommandParams, reqEditors ...RequestEditorFn) (*PostV2MetalIdPowerCommandResponse, error) {
-	rsp, err := c.PostV2MetalIdPowerCommand(ctx, id, params, reqEditors...)
+// PostV2MetalIdPowerCommandWithBodyWithResponse request with arbitrary body returning *PostV2MetalIdPowerCommandResponse
+func (c *ClientWithResponses) PostV2MetalIdPowerCommandWithBodyWithResponse(ctx context.Context, id int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostV2MetalIdPowerCommandResponse, error) {
+	rsp, err := c.PostV2MetalIdPowerCommandWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostV2MetalIdPowerCommandResponse(rsp)
+}
+
+func (c *ClientWithResponses) PostV2MetalIdPowerCommandWithResponse(ctx context.Context, id int64, body PostV2MetalIdPowerCommandJSONRequestBody, reqEditors ...RequestEditorFn) (*PostV2MetalIdPowerCommandResponse, error) {
+	rsp, err := c.PostV2MetalIdPowerCommand(ctx, id, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}

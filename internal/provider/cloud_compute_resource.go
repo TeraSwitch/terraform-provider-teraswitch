@@ -253,8 +253,8 @@ func (r *CloudComputeResource) Update(ctx context.Context, req resource.UpdateRe
 		})
 
 		res, err := r.providerData.client.PostV2InstanceIdPowerCommandWithResponse(ctx, state.ID.ValueInt64(),
-			&client.PostV2InstanceIdPowerCommandParams{
-				Command: PtrTo(cmd),
+			client.PowerCommandRequest{
+				Command: cmd,
 			},
 		)
 		if err != nil {
