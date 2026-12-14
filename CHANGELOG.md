@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ended with the same error after the server had been ordered, and left the resource
   tainted, so the next apply planned to destroy the new server and order another. Creates
   now finish cleanly; `ip_addresses` is filled in on the next refresh.
+- **`teraswitch_metal`**: creating a server with `project_id` set only on the provider
+  ended with `Provider produced inconsistent result after apply` after the server had been
+  ordered, and left the resource tainted. An imported server whose block left `project_id`
+  out showed a change on every plan. `project_id` now defaults to the provider's value.
 
 ### Deprecated
 

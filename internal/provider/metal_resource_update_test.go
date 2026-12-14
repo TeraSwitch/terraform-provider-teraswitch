@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
@@ -132,6 +133,12 @@ resource "teraswitch_metal" "test" {
 `, displayName, power)
 }
 
+// withoutProjectID drops project_id from the server block, so the project comes
+// from the provider-wide setting.
+func withoutProjectID(config string) string {
+	return strings.Replace(config, "  project_id          = 1\n", "", 1)
+}
+
 func importFakeMetal() resource.TestStep {
 	return resource.TestStep{
 		Config:             fakeMetalConfig("web-01", "On"),
@@ -246,6 +253,69 @@ func TestMetalResource_CreateWithoutWaitAppliesCleanly(t *testing.T) {
 						return nil
 					},
 				),
+			},
+		},
+	})
+}
+
+// The project may be set once on the provider and left out of the server block.
+// Creating a server that way must finish without an error and record the
+// project the server was created in.
+func TestMetalResource_CreateWithProviderProjectAppliesCleanly(t *testing.T) {
+	api := startFakeMetalAPI(t)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: withoutProjectID(fakeMetalConfig("web-01", "On")),
+				Check:  resource.TestCheckResourceAttr("teraswitch_metal.test", "project_id", "1"),
+			},
+			{
+				Config: withoutProjectID(fakeMetalConfig("web-01", "On")),
+				Check: func(*terraform.State) error {
+					if got := api.createCount(); got != 1 {
+						return fmt.Errorf("create requests = %d, want 1", got)
+					}
+					return nil
+				},
+			},
+		},
+	})
+}
+
+// An imported server whose block leaves project_id out must plan no change,
+// adding the same project to the block later must not replace the server, and
+// a different project still must.
+func TestMetalResource_ImportWithProviderProjectPlansNoChange(t *testing.T) {
+	startFakeMetalAPI(t)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			importFakeMetal(),
+			{
+				Config: withoutProjectID(fakeMetalConfig("web-01", "On")),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+			{
+				Config: fakeMetalConfig("web-01", "On"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+			{
+				// Moving the block to another project still replaces the server.
+				Config:             strings.Replace(fakeMetalConfig("web-01", "On"), "project_id          = 1", "project_id          = 2", 1),
+				PlanOnly:           true,
+				ExpectNonEmptyPlan: true,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("teraswitch_metal.test", plancheck.ResourceActionDestroyBeforeCreate),
+					},
+				},
 			},
 		},
 	})

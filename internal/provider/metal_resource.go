@@ -130,9 +130,11 @@ func (r *MetalResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 				},
 			},
 			"project_id": schema.Int64Attribute{
-				MarkdownDescription: "The ID of the project that the metal will be created in.",
+				MarkdownDescription: "The ID of the project that the metal will be created in. Defaults to the provider's `project_id`.",
 				Optional:            true,
+				Computed:            true,
 				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
 					int64planmodifier.RequiresReplaceIfConfigured(),
 				},
 			},
@@ -365,8 +367,7 @@ func (r *MetalResource) Create(ctx context.Context, req resource.CreateRequest, 
 		return
 	}
 
-	projID := data.ProjectID.ValueInt64Pointer()
-	if projID == nil {
+	if data.ProjectID.IsNull() || data.ProjectID.IsUnknown() {
 		data.ProjectID = types.Int64Value(r.providerData.projectID)
 	}
 
