@@ -45,7 +45,9 @@ func (f *fakeMetalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if req.Command == "PowerOff" {
 			state = "Off"
 		}
-		f.service["result"].(map[string]any)["powerState"] = state
+		if result, ok := f.service["result"].(map[string]any); ok {
+			result["powerState"] = state
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
