@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/stretchr/testify/require"
 )
@@ -34,6 +35,16 @@ func (f *fakeMetalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == "/v2/Metal":
 		f.created++
+		// A new server has no addresses yet; they show up on a later read.
+		ordered := map[string]any{}
+		for k, v := range result {
+			if k != "ipAddresses" {
+				ordered[k] = v
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": ordered})
+		return
 	case r.Method == http.MethodPost && r.URL.Path == "/v2/Metal/101/PowerCommand":
 		var req struct {
 			Command string `json:"command"`
@@ -168,7 +179,16 @@ func TestMetalResource_PowerStateChangeAppliesCleanly(t *testing.T) {
 	})
 }
 
+// usesFirstAddress is a second resource built from the server's addresses.
+const usesFirstAddress = `
+resource "terraform_data" "uses_address" {
+  input = teraswitch_metal.test.ip_addresses[0]
+}
+`
+
 // A rename is an in-place update too and must also finish without an error.
+// The addresses stay known in the plan, so a resource built from one of them
+// must not show a change.
 func TestMetalResource_RenameAppliesCleanly(t *testing.T) {
 	startFakeMetalAPI(t)
 
@@ -177,7 +197,16 @@ func TestMetalResource_RenameAppliesCleanly(t *testing.T) {
 		Steps: []resource.TestStep{
 			importFakeMetal(),
 			{
-				Config: fakeMetalConfig("web-02", "On"),
+				Config: fakeMetalConfig("web-01", "On") + usesFirstAddress,
+			},
+			{
+				Config: fakeMetalConfig("web-02", "On") + usesFirstAddress,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("teraswitch_metal.test", plancheck.ResourceActionUpdate),
+						plancheck.ExpectResourceAction("terraform_data.uses_address", plancheck.ResourceActionNoop),
+					},
+				},
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("teraswitch_metal.test", "display_name", "web-02"),
 					resource.TestCheckResourceAttr("teraswitch_metal.test", "ip_addresses.#", "2"),
@@ -201,17 +230,22 @@ func TestMetalResource_CreateWithoutWaitAppliesCleanly(t *testing.T) {
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("teraswitch_metal.test", "id", "101"),
 					resource.TestCheckResourceAttr("teraswitch_metal.test", "wait_for_ready", "false"),
+					resource.TestCheckNoResourceAttr("teraswitch_metal.test", "ip_addresses.#"),
 				),
 			},
 			{
-				// A second apply of the same configuration must not order again.
+				// A second apply of the same configuration must not order again,
+				// and its refresh fills in the addresses the server now has.
 				Config: fakeMetalConfig("web-01", "On"),
-				Check: func(*terraform.State) error {
-					if got := api.createCount(); got != 1 {
-						return fmt.Errorf("create requests = %d, want 1", got)
-					}
-					return nil
-				},
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("teraswitch_metal.test", "ip_addresses.#", "2"),
+					func(*terraform.State) error {
+						if got := api.createCount(); got != 1 {
+							return fmt.Errorf("create requests = %d, want 1", got)
+						}
+						return nil
+					},
+				),
 			},
 		},
 	})

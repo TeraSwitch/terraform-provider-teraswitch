@@ -646,10 +646,6 @@ func (r *MetalResource) Update(ctx context.Context, req resource.UpdateRequest, 
 		return
 	}
 
-	// An update never changes the addresses. The plan modifier keeps them when
-	// they are known; this covers a server whose addresses are still null.
-	plan.IPAddresses = state.IPAddresses
-
 	if !plan.DisplayName.Equal(state.DisplayName) && !plan.DisplayName.IsNull() {
 		tflog.Debug(ctx, "display name changed, updating...", map[string]interface{}{
 			"old_display_name": state.DisplayName.String(),
