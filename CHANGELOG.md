@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `Provider returned invalid result object after apply`, because `ip_addresses` was
   left unknown. The change itself was made on the server, so the next apply showed no
   changes. Updates now finish cleanly.
+- **`teraswitch_metal`**: creating a server without `wait_for_ready = true` (the default)
+  ended with the same error after the server had been ordered, and left the resource
+  tainted, so the next apply planned to destroy the new server and order another. Creates
+  now finish cleanly; `ip_addresses` is filled in on the next refresh.
 
 ### Deprecated
 

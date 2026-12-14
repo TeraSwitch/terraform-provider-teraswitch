@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"regexp"
 	"sync"
 	"testing"
 
@@ -16,22 +15,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeMetalAPI answers the calls the metal resource makes for one existing
-// server and records every power command it receives.
+// fakeMetalAPI answers the calls the metal resource makes for one server and
+// records the writes it receives.
 type fakeMetalAPI struct {
 	mu       sync.Mutex
 	service  map[string]any
 	commands []string
+	created  int
 }
-
-var powerCommandPath = regexp.MustCompile(`^/v2/Metal/101/PowerCommand$`)
 
 func (f *fakeMetalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	if r.Method == http.MethodPost && powerCommandPath.MatchString(r.URL.Path) {
-		body, _ := io.ReadAll(r.Body)
+	result, _ := f.service["result"].(map[string]any)
+	body, _ := io.ReadAll(r.Body)
+
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/v2/Metal":
+		f.created++
+	case r.Method == http.MethodPost && r.URL.Path == "/v2/Metal/101/PowerCommand":
 		var req struct {
 			Command string `json:"command"`
 		}
@@ -41,28 +44,42 @@ func (f *fakeMetalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.commands = append(f.commands, req.Command)
-		state := "On"
+		result["powerState"] = "On"
 		if req.Command == "PowerOff" {
-			state = "Off"
+			result["powerState"] = "Off"
 		}
-		if result, ok := f.service["result"].(map[string]any); ok {
-			result["powerState"] = state
+	case r.Method == http.MethodPost && r.URL.Path == "/v2/Metal/101/rename":
+		var req struct {
+			Name string `json:"name"`
 		}
+		if json.Unmarshal(body, &req) != nil || req.Name == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		result["displayName"] = req.Name
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(f.service)
 }
 
-func (f *fakeMetalAPI) received() []string {
+func (f *fakeMetalAPI) receivedCommands() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.commands...)
 }
 
-// Changing desired_power_state on an existing server must send the matching
-// power command and finish the apply without an error.
-func TestMetalResource_PowerStateChangeAppliesCleanly(t *testing.T) {
+func (f *fakeMetalAPI) createCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.created
+}
+
+// startFakeMetalAPI serves testdata/metal-service.json and points the provider
+// at it with a key that works nowhere else.
+func startFakeMetalAPI(t *testing.T) *fakeMetalAPI {
+	t.Helper()
+
 	raw, err := os.ReadFile("testdata/metal-service.json")
 	require.NoError(t, err)
 
@@ -70,18 +87,22 @@ func TestMetalResource_PowerStateChangeAppliesCleanly(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &api.service))
 
 	srv := httptest.NewServer(api)
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 
-	// Point the provider at the fake API with a key that works nowhere else.
 	t.Setenv("TERASWITCH_DEV_API_URL", srv.URL)
 	t.Setenv("TERASWITCH_API_KEY", "not-a-real-key")
 	t.Setenv("TERASWITCH_PROJECT_ID", "1")
 
-	config := func(power string) string {
-		return fmt.Sprintf(`
+	return api
+}
+
+// fakeMetalConfig matches the server in testdata/metal-service.json except for
+// the two values under test.
+func fakeMetalConfig(displayName, power string) string {
+	return fmt.Sprintf(`
 resource "teraswitch_metal" "test" {
   region_id           = "LAX1"
-  display_name        = "web-01"
+  display_name        = %q
   tier_id             = "9254"
   project_id          = 1
   image_id            = "ubuntu:jammy"
@@ -97,43 +118,100 @@ resource "teraswitch_metal" "test" {
     ignore_changes = [ssh_key_ids]
   }
 }
-`, power)
+`, displayName, power)
+}
+
+func importFakeMetal() resource.TestStep {
+	return resource.TestStep{
+		Config:             fakeMetalConfig("web-01", "On"),
+		ResourceName:       "teraswitch_metal.test",
+		ImportState:        true,
+		ImportStateId:      "101",
+		ImportStatePersist: true,
+	}
+}
+
+// Changing desired_power_state on an existing server must send the matching
+// power command and finish the apply without an error.
+func TestMetalResource_PowerStateChangeAppliesCleanly(t *testing.T) {
+	api := startFakeMetalAPI(t)
+
+	wantCommands := func(want ...string) resource.TestCheckFunc {
+		return func(*terraform.State) error {
+			if got := api.receivedCommands(); fmt.Sprint(got) != fmt.Sprint(want) {
+				return fmt.Errorf("power commands = %v, want %v", got, want)
+			}
+			return nil
+		}
 	}
 
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
+			importFakeMetal(),
 			{
-				Config:             config("On"),
-				ResourceName:       "teraswitch_metal.test",
-				ImportState:        true,
-				ImportStateId:      "101",
-				ImportStatePersist: true,
-			},
-			{
-				Config: config("Off"),
+				Config: fakeMetalConfig("web-01", "Off"),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("teraswitch_metal.test", "desired_power_state", "Off"),
 					resource.TestCheckResourceAttr("teraswitch_metal.test", "ip_addresses.#", "2"),
-					func(*terraform.State) error {
-						if got := api.received(); len(got) != 1 || got[0] != "PowerOff" {
-							return fmt.Errorf("power commands = %v, want [PowerOff]", got)
-						}
-						return nil
-					},
+					wantCommands("PowerOff"),
 				),
 			},
 			{
-				Config: config("On"),
+				Config: fakeMetalConfig("web-01", "On"),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("teraswitch_metal.test", "desired_power_state", "On"),
-					func(*terraform.State) error {
-						if got := api.received(); len(got) != 2 || got[1] != "PowerOn" {
-							return fmt.Errorf("power commands = %v, want [PowerOff PowerOn]", got)
-						}
-						return nil
-					},
+					wantCommands("PowerOff", "PowerOn"),
 				),
+			},
+		},
+	})
+}
+
+// A rename is an in-place update too and must also finish without an error.
+func TestMetalResource_RenameAppliesCleanly(t *testing.T) {
+	startFakeMetalAPI(t)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			importFakeMetal(),
+			{
+				Config: fakeMetalConfig("web-02", "On"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("teraswitch_metal.test", "display_name", "web-02"),
+					resource.TestCheckResourceAttr("teraswitch_metal.test", "ip_addresses.#", "2"),
+				),
+			},
+		},
+	})
+}
+
+// Creating a server without wait_for_ready (the default) must finish without
+// an error. An errored create leaves the resource tainted, and the next apply
+// would then destroy the new server and order another.
+func TestMetalResource_CreateWithoutWaitAppliesCleanly(t *testing.T) {
+	api := startFakeMetalAPI(t)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: fakeMetalConfig("web-01", "On"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("teraswitch_metal.test", "id", "101"),
+					resource.TestCheckResourceAttr("teraswitch_metal.test", "wait_for_ready", "false"),
+				),
+			},
+			{
+				// A second apply of the same configuration must not order again.
+				Config: fakeMetalConfig("web-01", "On"),
+				Check: func(*terraform.State) error {
+					if got := api.createCount(); got != 1 {
+						return fmt.Errorf("create requests = %d, want 1", got)
+					}
+					return nil
+				},
 			},
 		},
 	})

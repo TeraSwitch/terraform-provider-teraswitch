@@ -313,6 +313,9 @@ func (r *MetalResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 				MarkdownDescription: "IP addresses of the metal instance.",
 				Computed:            true,
 				ElementType:         types.StringType,
+				PlanModifiers: []planmodifier.List{
+					listplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"desired_power_state": schema.StringAttribute{
 				MarkdownDescription: "The desired power state for the metal instance.",
@@ -460,6 +463,17 @@ func (r *MetalResource) Create(ctx context.Context, req resource.CreateRequest, 
 		if final.IpAddresses != nil {
 			var diags diag.Diagnostics
 			data.IPAddresses, diags = types.ListValueFrom(ctx, types.StringType, *final.IpAddresses)
+			resp.Diagnostics.Append(diags...)
+		}
+	}
+
+	// Every computed value must be known once the create returns. Without the
+	// wait the addresses may not be assigned yet; the next refresh fills them in.
+	if data.IPAddresses.IsUnknown() {
+		data.IPAddresses = types.ListNull(types.StringType)
+		if resBody.IpAddresses != nil {
+			var diags diag.Diagnostics
+			data.IPAddresses, diags = types.ListValueFrom(ctx, types.StringType, *resBody.IpAddresses)
 			resp.Diagnostics.Append(diags...)
 		}
 	}
@@ -632,8 +646,8 @@ func (r *MetalResource) Update(ctx context.Context, req resource.UpdateRequest, 
 		return
 	}
 
-	// An update never changes the addresses. Without this they stay unknown in
-	// the plan and Terraform rejects the result of every in-place update.
+	// An update never changes the addresses. The plan modifier keeps them when
+	// they are known; this covers a server whose addresses are still null.
 	plan.IPAddresses = state.IPAddresses
 
 	if !plan.DisplayName.Equal(state.DisplayName) && !plan.DisplayName.IsNull() {
