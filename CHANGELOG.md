@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`desired_power_state`** on `teraswitch_metal` and `teraswitch_cloud_compute`: changing it
+  failed with `415 Unsupported Media Type`. The provider sent the power command as a query
+  parameter; the API reads it from a JSON body. The command is now sent in the body.
+
 ### Deprecated
 
 - **`teraswitch_cloud_compute`**: cloud instances are no longer orderable. Creating a

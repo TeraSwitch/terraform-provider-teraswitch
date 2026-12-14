@@ -350,15 +350,18 @@
               "type": "integer",
               "format": "int64"
             }
-          },
-          {
-            "name": "command",
-            "in": "query",
-            "schema": {
-              "$ref": "#/components/schemas/PowerCommand"
-            }
           }
         ],
+        "requestBody": {
+          "description": "The power command to send",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PowerCommandRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -1205,16 +1208,18 @@
               "type": "integer",
               "format": "int64"
             }
-          },
-          {
-            "name": "command",
-            "in": "query",
-            "description": "The power command to send",
-            "schema": {
-              "$ref": "#/components/schemas/PowerCommand"
-            }
           }
         ],
+        "requestBody": {
+          "description": "The power command to send",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PowerCommandRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -5700,6 +5705,19 @@
         ],
         "type": "string",
         "format": "string"
+      },
+      "PowerCommandRequest": {
+        "required": [
+          "command"
+        ],
+        "type": "object",
+        "properties": {
+          "command": {
+            "$ref": "#/components/schemas/PowerCommand"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Request for sending a power command to a metal server or instance"
       },
       "PowerState": {
         "enum": [

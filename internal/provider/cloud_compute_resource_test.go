@@ -31,8 +31,8 @@ func TestAccCloudComputeResource(t *testing.T) {
 		return
 	}
 
-	// TODO: Re-enable when API issue is resolved - power status update returns "Unsupported Media"
-	t.Skip("Skipping due to API issue: power status update returns Unsupported Media Type")
+	// Cloud instances are no longer orderable, so the create step cannot run.
+	t.Skip("Skipping: cloud instances are no longer orderable, the API returns 410 Gone on create")
 
 	cfg1 := cloudCfg_1c1g
 

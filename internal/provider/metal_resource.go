@@ -684,8 +684,8 @@ func (r *MetalResource) Update(ctx context.Context, req resource.UpdateRequest, 
 		})
 
 		res, err := r.providerData.client.PostV2MetalIdPowerCommandWithResponse(ctx, state.ID.ValueInt64(),
-			&client.PostV2MetalIdPowerCommandParams{
-				Command: PtrTo(cmd),
+			client.PowerCommandRequest{
+				Command: cmd,
 			},
 		)
 		if err != nil {
