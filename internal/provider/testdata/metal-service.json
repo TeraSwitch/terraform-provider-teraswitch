@@ -1,0 +1,169 @@
+{
+  "result": {
+    "id": 101,
+    "projectId": 1,
+    "displayName": "web-01",
+    "status": "Active",
+    "serviceType": "Metal",
+    "objectType": "MTL",
+    "regionId": "LAX1",
+    "tierId": "9254",
+    "powerState": "On",
+    "imageId": "ubuntu:jammy",
+    "ipAddresses": [
+      "10.0.0.5",
+      "2001:db8::5"
+    ],
+    "interfaces": [
+      {
+        "name": "eno1",
+        "linkSpeed": 10000,
+        "macAddress": "aa:bb:cc:00:00:01"
+      }
+    ],
+    "memoryGb": 128,
+    "storageDevices": {
+      "nvme0n1": {
+        "id": "nvme0n1",
+        "name": "nvme0n1",
+        "default": false,
+        "type": "NVME",
+        "capacityGb": 960,
+        "details": {
+          "deviceName": "nvme0n1",
+          "serial": "S1"
+        },
+        "monthlyPrice": 0.0,
+        "hourlyPrice": 0.0,
+        "isBossDrive": false
+      },
+      "nvme1n1": {
+        "id": "nvme1n1",
+        "name": "nvme1n1",
+        "default": false,
+        "type": "NVME",
+        "capacityGb": 3840,
+        "details": {
+          "deviceName": "nvme1n1",
+          "serial": "S2"
+        },
+        "monthlyPrice": 0.0,
+        "hourlyPrice": 0.0,
+        "isBossDrive": false
+      }
+    },
+    "provisioningEvents": [
+      {
+        "priority": 10,
+        "body": "Machine Allocated",
+        "state": "Completed"
+      },
+      {
+        "priority": 20,
+        "body": "Deployment Started",
+        "state": "Completed"
+      },
+      {
+        "priority": 40,
+        "body": "Installing OS",
+        "state": "Completed"
+      },
+      {
+        "priority": 60,
+        "body": "Configuring System",
+        "state": "Completed"
+      },
+      {
+        "priority": 80,
+        "body": "Deployment Complete",
+        "state": "Completed"
+      }
+    ],
+    "tier": {
+      "id": "9254",
+      "cpu": "AMD EPYC 9254",
+      "cpuDescription": "24c / 48t",
+      "memoryOptions": [
+        {
+          "gb": 128,
+          "monthlyPrice": 0.0,
+          "hourlyPrice": 0.0,
+          "default": true
+        },
+        {
+          "gb": 256,
+          "monthlyPrice": 0.0,
+          "hourlyPrice": 0.0,
+          "default": false
+        }
+      ],
+      "driveSlots": [
+        {
+          "id": "NVMe1n1",
+          "required": false,
+          "options": [
+            {
+              "name": "3.84t",
+              "default": false,
+              "type": "HDD",
+              "capacityGb": 3840,
+              "monthlyPrice": 0.0,
+              "hourlyPrice": 0.0,
+              "isBossDrive": false
+            }
+          ]
+        },
+        {
+          "id": "nvme0n1",
+          "default": "960g",
+          "required": true,
+          "options": [
+            {
+              "name": "960g",
+              "default": true,
+              "type": "NVME",
+              "capacityGb": 960,
+              "monthlyPrice": 0.0,
+              "hourlyPrice": 0.0,
+              "isBossDrive": false
+            }
+          ]
+        },
+        {
+          "id": "nvme2n1",
+          "required": false,
+          "options": [
+            {
+              "name": "960g",
+              "default": false,
+              "type": "NVME",
+              "capacityGb": 960,
+              "monthlyPrice": 0.0,
+              "hourlyPrice": 0.0,
+              "isBossDrive": false
+            }
+          ]
+        }
+      ],
+      "networkOptions": [],
+      "monthlyPrice": 499.0,
+      "hourlyPrice": 0.68,
+      "regionalPrices": [],
+      "tierType": "Compute"
+    },
+    "region": {
+      "id": "LAX1",
+      "name": "Los Angeles"
+    },
+    "tags": [
+      "prod"
+    ],
+    "monthlyPrice": 499.0,
+    "hourlyPrice": 0.68,
+    "created": "2026-11-01T12:00:00Z",
+    "activatedAt": "2026-11-01T12:30:00Z",
+    "sku": "MTL.LAX1.9254"
+  },
+  "success": true,
+  "message": "Successfully executed PowerOn power command"
+}

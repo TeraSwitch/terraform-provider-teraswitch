@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`desired_power_state`** on `teraswitch_metal` and `teraswitch_cloud_compute`: changing it
   failed with `415 Unsupported Media Type`. The provider sent the power command as a query
   parameter; the API reads it from a JSON body. The command is now sent in the body.
+- **`teraswitch_metal`**: every in-place update (power state, display name, tags) ended
+  with `Provider returned invalid result object after apply`, because `ip_addresses` was
+  left unknown. The change itself was made on the server, so the next apply showed no
+  changes. Updates now finish cleanly.
 
 ### Deprecated
 

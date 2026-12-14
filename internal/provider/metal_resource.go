@@ -632,6 +632,10 @@ func (r *MetalResource) Update(ctx context.Context, req resource.UpdateRequest, 
 		return
 	}
 
+	// An update never changes the addresses. Without this they stay unknown in
+	// the plan and Terraform rejects the result of every in-place update.
+	plan.IPAddresses = state.IPAddresses
+
 	if !plan.DisplayName.Equal(state.DisplayName) && !plan.DisplayName.IsNull() {
 		tflog.Debug(ctx, "display name changed, updating...", map[string]interface{}{
 			"old_display_name": state.DisplayName.String(),
