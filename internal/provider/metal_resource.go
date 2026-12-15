@@ -130,9 +130,11 @@ func (r *MetalResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 				},
 			},
 			"project_id": schema.Int64Attribute{
-				MarkdownDescription: "The ID of the project that the metal will be created in.",
+				MarkdownDescription: "The ID of the project the metal is in. The server is always created in the project the API key belongs to, so leave this out or set it to that project. Any other value replaces the server on every apply.",
 				Optional:            true,
+				Computed:            true,
 				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
 					int64planmodifier.RequiresReplaceIfConfigured(),
 				},
 			},
@@ -310,9 +312,12 @@ func (r *MetalResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			},
 
 			"ip_addresses": schema.ListAttribute{
-				MarkdownDescription: "IP addresses of the metal instance.",
+				MarkdownDescription: "IP addresses of the metal instance. Null right after a create without `wait_for_ready`; filled in on a later refresh.",
 				Computed:            true,
 				ElementType:         types.StringType,
+				PlanModifiers: []planmodifier.List{
+					listplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"desired_power_state": schema.StringAttribute{
 				MarkdownDescription: "The desired power state for the metal instance.",
@@ -324,7 +329,7 @@ func (r *MetalResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 				},
 			},
 			"wait_for_ready": schema.BoolAttribute{
-				MarkdownDescription: "Waits for the instance to become ready on create.",
+				MarkdownDescription: "Waits for the instance to become ready on create. Without it, `ip_addresses` has no value until the API reports addresses, so a reference to an address in the same apply fails.",
 				Optional:            true,
 				Computed:            true,
 				Default:             booldefault.StaticBool(false),
@@ -362,8 +367,8 @@ func (r *MetalResource) Create(ctx context.Context, req resource.CreateRequest, 
 		return
 	}
 
-	projID := data.ProjectID.ValueInt64Pointer()
-	if projID == nil {
+	projectFromProvider := data.ProjectID.IsNull() || data.ProjectID.IsUnknown()
+	if projectFromProvider {
 		data.ProjectID = types.Int64Value(r.providerData.projectID)
 	}
 
@@ -462,6 +467,23 @@ func (r *MetalResource) Create(ctx context.Context, req resource.CreateRequest, 
 			data.IPAddresses, diags = types.ListValueFrom(ctx, types.StringType, *final.IpAddresses)
 			resp.Diagnostics.Append(diags...)
 		}
+	}
+
+	// Every computed value must be known once the create returns. Without the
+	// wait the addresses may not be assigned yet; the next refresh fills them in.
+	if data.IPAddresses.IsUnknown() {
+		data.IPAddresses = types.ListNull(types.StringType)
+		if resBody.IpAddresses != nil {
+			var diags diag.Diagnostics
+			data.IPAddresses, diags = types.ListValueFrom(ctx, types.StringType, *resBody.IpAddresses)
+			resp.Diagnostics.Append(diags...)
+		}
+	}
+
+	// The API creates the server in the API key's project, whatever was sent.
+	// When the block leaves project_id out, record where the server really is.
+	if projectFromProvider && resBody.ProjectId != nil {
+		data.ProjectID = types.Int64Value(*resBody.ProjectId)
 	}
 
 	data.ID = types.Int64Value(*resBody.Id)
