@@ -24,6 +24,19 @@ type fakeMetalAPI struct {
 	service  map[string]any
 	commands []string
 	created  int
+	// noAddresses makes every response leave the addresses out, as the API does
+	// while a server is still being provisioned.
+	noAddresses bool
+}
+
+func withoutAddresses(result map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range result {
+		if k != "ipAddresses" {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func (f *fakeMetalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -37,14 +50,8 @@ func (f *fakeMetalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.Path == "/v2/Metal":
 		f.created++
 		// A new server has no addresses yet; they show up on a later read.
-		ordered := map[string]any{}
-		for k, v := range result {
-			if k != "ipAddresses" {
-				ordered[k] = v
-			}
-		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": ordered})
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": withoutAddresses(result)})
 		return
 	case r.Method == http.MethodPost && r.URL.Path == "/v2/Metal/101/PowerCommand":
 		var req struct {
@@ -72,6 +79,10 @@ func (f *fakeMetalAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	if f.noAddresses {
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": withoutAddresses(result)})
+		return
+	}
 	_ = json.NewEncoder(w).Encode(f.service)
 }
 
@@ -109,7 +120,10 @@ func startFakeMetalAPI(t *testing.T) *fakeMetalAPI {
 }
 
 // fakeMetalConfig matches the server in testdata/metal-service.json except for
-// the two values under test.
+// the two values under test. image_id is written the way the API reports it for
+// a deployed server ("ubuntu:jammy"), not the way it is ordered ("ubuntu-jammy"):
+// Read overwrites image_id with the reported form, and a difference there plans
+// a replacement that would hide what these tests check.
 func fakeMetalConfig(displayName, power string) string {
 	return fmt.Sprintf(`
 resource "teraswitch_metal" "test" {
@@ -133,10 +147,18 @@ resource "teraswitch_metal" "test" {
 `, displayName, power)
 }
 
-// withoutProjectID drops project_id from the server block, so the project comes
-// from the provider-wide setting.
-func withoutProjectID(config string) string {
-	return strings.Replace(config, "  project_id          = 1\n", "", 1)
+// editConfig replaces one piece of a config and fails the test when the text
+// is not there, so a formatting change cannot turn an edit into a no-op.
+func editConfig(t *testing.T, config, old, replacement string) string {
+	t.Helper()
+	require.Equal(t, 1, strings.Count(config, old), "config text %q not found exactly once", old)
+	return strings.Replace(config, old, replacement, 1)
+}
+
+// withoutProjectID drops project_id from the server block.
+func withoutProjectID(t *testing.T, config string) string {
+	t.Helper()
+	return editConfig(t, config, "  project_id          = 1\n", "")
 }
 
 func importFakeMetal() resource.TestStep {
@@ -258,21 +280,31 @@ func TestMetalResource_CreateWithoutWaitAppliesCleanly(t *testing.T) {
 	})
 }
 
-// The project may be set once on the provider and left out of the server block.
-// Creating a server that way must finish without an error and record the
-// project the server was created in.
+// usesProject is a second resource built from the server's project.
+const usesProject = `
+resource "terraform_data" "uses_project" {
+  input = teraswitch_metal.test.project_id
+}
+`
+
+// The project may be left out of the server block. The API creates the server
+// in the API key's project (1 in the fake) whatever the provider sends, so the
+// create must finish without an error and record that project, even when the
+// provider-wide setting names a different one. A resource built from
+// project_id must then show no change.
 func TestMetalResource_CreateWithProviderProjectAppliesCleanly(t *testing.T) {
 	api := startFakeMetalAPI(t)
+	t.Setenv("TERASWITCH_PROJECT_ID", "2")
 
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
-				Config: withoutProjectID(fakeMetalConfig("web-01", "On")),
+				Config: withoutProjectID(t, fakeMetalConfig("web-01", "On")) + usesProject,
 				Check:  resource.TestCheckResourceAttr("teraswitch_metal.test", "project_id", "1"),
 			},
 			{
-				Config: withoutProjectID(fakeMetalConfig("web-01", "On")),
+				Config: withoutProjectID(t, fakeMetalConfig("web-01", "On")) + usesProject,
 				Check: func(*terraform.State) error {
 					if got := api.createCount(); got != 1 {
 						return fmt.Errorf("create requests = %d, want 1", got)
@@ -285,8 +317,9 @@ func TestMetalResource_CreateWithProviderProjectAppliesCleanly(t *testing.T) {
 }
 
 // An imported server whose block leaves project_id out must plan no change,
-// adding the same project to the block later must not replace the server, and
-// a different project still must.
+// and adding the server's own project to the block later must not replace it.
+// A block value that differs from the server's project still plans a
+// replacement, as before.
 func TestMetalResource_ImportWithProviderProjectPlansNoChange(t *testing.T) {
 	startFakeMetalAPI(t)
 
@@ -295,7 +328,7 @@ func TestMetalResource_ImportWithProviderProjectPlansNoChange(t *testing.T) {
 		Steps: []resource.TestStep{
 			importFakeMetal(),
 			{
-				Config: withoutProjectID(fakeMetalConfig("web-01", "On")),
+				Config: withoutProjectID(t, fakeMetalConfig("web-01", "On")),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
@@ -307,8 +340,9 @@ func TestMetalResource_ImportWithProviderProjectPlansNoChange(t *testing.T) {
 				},
 			},
 			{
-				// Moving the block to another project still replaces the server.
-				Config:             strings.Replace(fakeMetalConfig("web-01", "On"), "project_id          = 1", "project_id          = 2", 1),
+				// Nothing moves: the API would create the replacement in the API
+				// key's project again. This only pins the existing plan behaviour.
+				Config:             editConfig(t, fakeMetalConfig("web-01", "On"), "project_id          = 1", "project_id          = 2"),
 				PlanOnly:           true,
 				ExpectNonEmptyPlan: true,
 				ConfigPlanChecks: resource.ConfigPlanChecks{
@@ -316,6 +350,77 @@ func TestMetalResource_ImportWithProviderProjectPlansNoChange(t *testing.T) {
 						plancheck.ExpectResourceAction("teraswitch_metal.test", plancheck.ResourceActionDestroyBeforeCreate),
 					},
 				},
+			},
+		},
+	})
+}
+
+// Renaming a server whose block leaves project_id out must finish without an
+// error: project_id keeps its stored value in the plan.
+func TestMetalResource_RenameWithProviderProjectAppliesCleanly(t *testing.T) {
+	startFakeMetalAPI(t)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			importFakeMetal(),
+			{
+				Config: withoutProjectID(t, fakeMetalConfig("web-01", "On")),
+			},
+			{
+				Config: withoutProjectID(t, fakeMetalConfig("web-02", "On")),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("teraswitch_metal.test", "display_name", "web-02"),
+					resource.TestCheckResourceAttr("teraswitch_metal.test", "project_id", "1"),
+				),
+			},
+		},
+	})
+}
+
+// A server created without the wait has no addresses while it is provisioning.
+// Renaming it in that window must finish without an error: the stored null
+// address list is kept in the plan.
+func TestMetalResource_RenameBeforeAddressesExistAppliesCleanly(t *testing.T) {
+	api := startFakeMetalAPI(t)
+	api.noAddresses = true
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: fakeMetalConfig("web-01", "On"),
+				Check:  resource.TestCheckNoResourceAttr("teraswitch_metal.test", "ip_addresses.#"),
+			},
+			{
+				Config: fakeMetalConfig("web-02", "On"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("teraswitch_metal.test", "display_name", "web-02"),
+					resource.TestCheckNoResourceAttr("teraswitch_metal.test", "ip_addresses.#"),
+				),
+			},
+		},
+	})
+}
+
+// With wait_for_ready the addresses come from the wait, not the create
+// response, and a resource built from one of them gets it in the same apply.
+// The wait polls every 3 seconds, so this test takes a few seconds.
+func TestMetalResource_CreateWithWaitGivesAddressesInSameApply(t *testing.T) {
+	startFakeMetalAPI(t)
+
+	config := editConfig(t, fakeMetalConfig("web-01", "On"),
+		"  lifecycle {", "  wait_for_ready = true\n  lifecycle {") + usesFirstAddress
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("teraswitch_metal.test", "ip_addresses.#", "2"),
+					resource.TestCheckResourceAttr("terraform_data.uses_address", "output", "10.0.0.5"),
+				),
 			},
 		},
 	})

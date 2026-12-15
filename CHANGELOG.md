@@ -9,21 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`desired_power_state`** on `teraswitch_metal` and `teraswitch_cloud_compute`: changing it
-  failed with `415 Unsupported Media Type`. The provider sent the power command as a query
-  parameter; the API reads it from a JSON body. The command is now sent in the body.
 - **`teraswitch_metal`**: every in-place update (power state, display name, tags) ended
   with `Provider returned invalid result object after apply`, because `ip_addresses` was
   left unknown. The change itself was made on the server, so the next apply showed no
   changes. Updates now finish cleanly.
 - **`teraswitch_metal`**: creating a server without `wait_for_ready = true` (the default)
   ended with the same error after the server had been ordered, and left the resource
-  tainted, so the next apply planned to destroy the new server and order another. Creates
-  now finish cleanly; `ip_addresses` is filled in on the next refresh.
+  tainted. The create no longer errors or taints. `ip_addresses` is null until the API
+  reports addresses, so a reference to an address in the same apply still needs
+  `wait_for_ready = true`.
 - **`teraswitch_metal`**: creating a server with `project_id` set only on the provider
-  ended with `Provider produced inconsistent result after apply` after the server had been
-  ordered, and left the resource tainted. An imported server whose block left `project_id`
-  out showed a change on every plan. `project_id` now defaults to the provider's value.
+  ended with `Provider returned invalid result object after apply` (or, with
+  `wait_for_ready = true`, `Provider produced inconsistent result after apply`) after the
+  server had been ordered, and left the resource tainted. An imported server whose block
+  left `project_id` out showed a change on every plan. When the block leaves `project_id`
+  out, the provider now records the project the server was created in, which is always
+  the API key's project.
+
+**If a create already failed this way:** the server is marked tainted in your state, and
+upgrading does not clear that. Run `terraform untaint teraswitch_metal.<name>` before the
+next apply, or it will destroy the server and order another.
+
+## [0.0.11] - 2026-12-14
+
+### Fixed
+
+- **`desired_power_state`** on `teraswitch_metal` and `teraswitch_cloud_compute`: changing it
+  failed with `415 Unsupported Media Type`. The provider sent the power command as a query
+  parameter; the API reads it from a JSON body. The command is now sent in the body.
+
+## [0.0.10] - 2026-07-23
 
 ### Deprecated
 

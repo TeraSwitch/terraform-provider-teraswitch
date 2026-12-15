@@ -61,19 +61,19 @@ resource "teraswitch_metal" "my-dedi" {
 - `memory_gb` (Number) The amount of memory in GB to be allocated to the metal service.
 - `partitions` (Attributes List) Partitions to be created on the metal service. Not specifying this will result in a single root partition being created. (see [below for nested schema](#nestedatt--partitions))
 - `password` (String) The password to be set for the root user. If not provided, a random password will be generated.
-- `project_id` (Number) The ID of the project that the metal will be created in. Defaults to the provider's `project_id`.
+- `project_id` (Number) The ID of the project the metal is in. The server is always created in the project the API key belongs to, so leave this out or set it to that project. Any other value replaces the server on every apply.
 - `raid_arrays` (Attributes List) Raid arrays to be created on the metal service. Can reference physical device names or partitions from mediums of the same class. (see [below for nested schema](#nestedatt--raid_arrays))
 - `reserve_pricing` (Boolean) Denotes if the metal service is being reserved for a whole year. If so, it gets the discounted rate
 - `ssh_key_ids` (List of Number) The SSH key ids to be added to the service. These keys will be added to the authorized_keys file for the root user.
 - `tags` (List of String) Tags to be added to the metal service.
 - `template_id` (Number) Template can be specified instead of image, partitions, sshKeyId, and userData.
 - `user_data` (String) Additional user data.
-- `wait_for_ready` (Boolean) Waits for the instance to become ready on create.
+- `wait_for_ready` (Boolean) Waits for the instance to become ready on create. Without it, `ip_addresses` has no value until the API reports addresses, so a reference to an address in the same apply fails.
 
 ### Read-Only
 
 - `id` (Number) Id of the metal service
-- `ip_addresses` (List of String) IP addresses of the metal instance.
+- `ip_addresses` (List of String) IP addresses of the metal instance. Null right after a create without `wait_for_ready`; filled in on a later refresh.
 
 <a id="nestedatt--partitions"></a>
 ### Nested Schema for `partitions`
